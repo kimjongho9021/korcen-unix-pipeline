@@ -1,6 +1,6 @@
-import os
 import csv
 import urllib.request
+import urllib.parse
 
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 
@@ -8,8 +8,13 @@ URLS = {
     "dataset": "https://raw.githubusercontent.com/2runo/Curse-detection-data/master/dataset.txt",
     "unsmile_train": "https://raw.githubusercontent.com/smilegate-ai/korean_unsmile_dataset/main/unsmile_train_v1.0.tsv",
     "unsmile_valid": "https://raw.githubusercontent.com/smilegate-ai/korean_unsmile_dataset/main/unsmile_valid_v1.0.tsv",
-    "lol": "https://raw.githubusercontent.com/Tanat05/korcen/main/%EB%A6%AC%EA%B7%B8%EC%98%A4%EB%B8%8C%EB%A0%88%EC%A0%84%EB%93%9C_%ED%95%84%ED%84%B0%EB%A7%81%EB%A6%AC%EC%8A%A4%ED%8A%B8_2020.txt"
 }
+
+LOL_FILENAME = urllib.parse.quote("리그오브레전드_필터링리스트_2020.txt")
+LOL_URLS = [
+    f"https://raw.githubusercontent.com/Tanat05/korean-profanity-resources/main/{LOL_FILENAME}",
+    f"https://raw.githubusercontent.com/Tanat05/korean-profanity-resources/master/{LOL_FILENAME}",
+]
 
 
 def download_text(url):
@@ -50,7 +55,17 @@ def build_unsmile_dataset():
 
 def build_lol_dataset():
     print("[3/3] Tanat05 게임 채팅 변형 데이터셋(lol_dataset.txt) 다운로드 및 변환 중...")
-    raw = download_text(URLS["lol"])
+    raw = None
+    last_err = None
+    for url in LOL_URLS:
+        try:
+            raw = download_text(url)
+            break
+        except Exception as e:
+            last_err = e
+    if raw is None:
+        raise last_err
+
     words = [w.replace("|", " ").strip() for w in raw.splitlines() if w.strip()]
     with open("lol_dataset.txt", "w", encoding="utf-8") as f:
         for w in words:
