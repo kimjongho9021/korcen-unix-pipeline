@@ -1,41 +1,65 @@
-import csv
 import os
+import csv
+import urllib.request
 
-# 1. LoL 필터링 리스트 (3,272개 변형 비속어 -> 전부 라벨 1)
-lol_src = os.path.join("data_lol", "리그오브레전드_필터링리스트_2020.txt")
-lol_count = 0
-with open(lol_src, "r", encoding="utf-8", errors="replace") as fin, \
-     open("lol_dataset.txt", "w", encoding="utf-8") as fout:
-    for line in fin:
-        word = line.strip().replace("\n", " ").replace("\r", " ")
-        if word:
-            fout.write(f"{word}|1\n")
-            lol_count += 1
+HEADERS = {"User-Agent": "Mozilla/5.0"}
 
-print(f"[완료] lol_dataset.txt 생성: 총 {lol_count:,}개 (전부 변형 비속어)")
+URLS = {
+    "dataset": "https://raw.githubusercontent.com/2runo/Curse-detection-data/master/dataset.txt",
+    "unsmile_train": "https://raw.githubusercontent.com/smilegate-ai/korean_unsmile_dataset/main/unsmile_train_v1.0.tsv",
+    "unsmile_valid": "https://raw.githubusercontent.com/smilegate-ai/korean_unsmile_dataset/main/unsmile_valid_v1.0.tsv",
+    "lol": "https://raw.githubusercontent.com/Tanat05/korcen/main/%EB%A6%AC%EA%B7%B8%EC%98%A4%EB%B8%8C%EB%A0%88%EC%A0%84%EB%93%9C_%ED%95%84%ED%84%B0%EB%A7%81%EB%A6%AC%EC%8A%A4%ED%8A%B8_2020.txt"
+}
 
-# 2. 스마일게이트 UnSmile (악플/욕설=1, clean=0 만 깔끔하게 추출)
-unsmile_files = [
-    os.path.join("data_unsmile", "unsmile_train_v1.0.tsv"),
-    os.path.join("data_unsmile", "unsmile_valid_v1.0.tsv"),
-]
-bad_cnt, clean_cnt = 0, 0
-with open("unsmile_dataset.txt", "w", encoding="utf-8") as fout:
-    for path in unsmile_files:
-        with open(path, "r", encoding="utf-8", errors="replace") as fin:
-            reader = csv.DictReader(fin, delimiter="\t")
-            for row in reader:
-                text = row["문장"].strip().replace("\n", " ").replace("\r", " ")
-                if not text:
-                    continue
-                is_bad = row.get("악플/욕설", "0").strip() == "1"
-                is_clean = row.get("clean", "0").strip() == "1"
 
-                if is_bad and not is_clean:
-                    fout.write(f"{text}|1\n")
-                    bad_cnt += 1
-                elif is_clean and not is_bad:
-                    fout.write(f"{text}|0\n")
-                    clean_cnt += 1
+def download_text(url):
+    req = urllib.request.Request(url, headers=HEADERS)
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return resp.read().decode("utf-8", errors="replace")
 
-print(f"[완료] unsmile_dataset.txt 생성: 총 {bad_cnt + clean_cnt:,}개 (악플/욕설 {bad_cnt:,}개, 정상 {clean_cnt:,}개)")
+
+def build_2runo_dataset():
+    print("[1/3] 2runo 악성 댓글 데이터셋(dataset.txt) 다운로드 중...")
+    raw = download_text(URLS["dataset"])
+    lines = [ln.strip() for ln in raw.splitlines() if "|" in ln]
+    with open("dataset.txt", "w", encoding="utf-8") as f:
+        for ln in lines:
+            f.write(ln + "\n")
+    print(f"  -> 완료: dataset.txt ({len(lines):,}건)")
+
+
+def build_unsmile_dataset():
+    print("[2/3] Smilegate AI UnSmile 데이터셋(unsmile_dataset.txt) 다운로드 및 변환 중...")
+    out_lines = []
+    for key in ("unsmile_train", "unsmile_valid"):
+        raw = download_text(URLS[key])
+        reader = csv.DictReader(raw.splitlines(), delimiter="\t")
+        for row in reader:
+            text = row.get("문장", "").replace("|", " ").strip()
+            if not text:
+                continue
+            if row.get("악플/욕설", "0").strip() == "1":
+                out_lines.append(f"{text}|1")
+            elif row.get("clean", "0").strip() == "1":
+                out_lines.append(f"{text}|0")
+    with open("unsmile_dataset.txt", "w", encoding="utf-8") as f:
+        for ln in out_lines:
+            f.write(ln + "\n")
+    print(f"  -> 완료: unsmile_dataset.txt ({len(out_lines):,}건)")
+
+
+def build_lol_dataset():
+    print("[3/3] Tanat05 게임 채팅 변형 데이터셋(lol_dataset.txt) 다운로드 및 변환 중...")
+    raw = download_text(URLS["lol"])
+    words = [w.replace("|", " ").strip() for w in raw.splitlines() if w.strip()]
+    with open("lol_dataset.txt", "w", encoding="utf-8") as f:
+        for w in words:
+            f.write(f"{w}|1\n")
+    print(f"  -> 완료: lol_dataset.txt ({len(words):,}건)")
+
+
+if __name__ == "__main__":
+    build_2runo_dataset()
+    build_unsmile_dataset()
+    build_lol_dataset()
+    print("\n모든 벤치마크 데이터셋(3종) 준비가 완료되었습니다.")
